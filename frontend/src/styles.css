@@ -228,6 +228,27 @@ tr:last-child td {
   color: var(--破);
   font-weight: 700;
 }
+.字段 {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--字淡);
+  font-size: 0.88rem;
+}
+.字段 input {
+  font-family: var(--正);
+  background: var(--墨);
+  color: var(--字);
+  border: 1px solid var(--线);
+  border-radius: 4px;
+  padding: 0.4rem 0.55rem;
+  font-size: 0.88rem;
+  width: 9.5rem;
+}
+.字段 input:focus {
+  outline: none;
+  border-color: var(--琥珀深);
+}
 
 @media (max-width: 720px) {
   .牌名 {

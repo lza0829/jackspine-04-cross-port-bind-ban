@@ -55,5 +55,8 @@ def 初始化库() -> None:
             )
     if c.execute("SELECT COUNT(*) FROM 宿主口册").fetchone()[0] == 0:
         插脊枚举.演示清台(c)
+        # seed 口甲口乙各一树：口甲长树并钉，口乙只长树备邻口结点粘。
+        插脊枚举.演示插棒(c, "口甲")
+        插脊枚举.演示盘树(c, "口乙")
     c.commit()
     c.close()

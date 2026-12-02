@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from app.db import 连接
-from app.modules import 插脊枚举
+from app.modules import 插脊枚举, 跨口串绑禁
 
 api = APIRouter()
 
@@ -18,6 +18,7 @@ class 插入(BaseModel):
 
 class 钉入(BaseModel):
     结点号: str
+    请求口号: str
     接口序: int = 0
     幂等键: str = ""
 
@@ -62,6 +63,17 @@ def 演示插棒(body: 口号入 = 口号入()):
     c = 连接()
     try:
         return 插脊枚举.演示插棒(c, body.口号)
+    except 插脊枚举.脊异常 as e:
+        raise HTTPException(400, str(e)) from e
+    finally:
+        c.close()
+
+
+@api.post("/api/演示盘树")
+def 演示盘树(body: 口号入 = 口号入(口号="口乙")):
+    c = 连接()
+    try:
+        return 插脊枚举.演示盘树(c, body.口号)
     except 插脊枚举.脊异常 as e:
         raise HTTPException(400, str(e)) from e
     finally:
@@ -126,11 +138,28 @@ def 插(body: 插入):
 def 钉占位(body: 钉入):
     c = 连接()
     try:
-        return 插脊枚举.钉占位(c, body.结点号, body.接口序, body.幂等键)
+        return 插脊枚举.钉占位(
+            c, body.结点号, body.接口序, body.幂等键, 请求口号=body.请求口号
+        )
     except 插脊枚举.脊异常 as e:
         raise HTTPException(400, str(e)) from e
     finally:
         c.close()
+
+
+@api.get("/api/核证跨口")
+def 核证跨口(请求口号: str, 结点号: str):
+    # 核证与钉写闸分路径：GET 只核不写。
+    c = 连接()
+    try:
+        return 跨口串绑禁.核证(c, 请求口号, 结点号)
+    finally:
+        c.close()
+
+
+@api.get("/api/跨口账")
+def 跨口账():
+    return _rows("SELECT * FROM 跨口账 ORDER BY 记时 DESC, 账号 DESC")
 
 
 @api.post("/api/释占位/{占位号}")

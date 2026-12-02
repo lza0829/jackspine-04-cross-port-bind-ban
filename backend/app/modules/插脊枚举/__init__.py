@@ -1,8 +1,11 @@
 """USB 宿主口枚举树与接口占位主链。"""
 from __future__ import annotations
 
+import sqlite3
 import uuid
 from datetime import datetime, timezone
+
+from app.modules import 跨口串绑禁
 
 
 class 脊异常(Exception):
@@ -55,6 +58,7 @@ CREATE TABLE IF NOT EXISTS 接口占位 (
   占位号 TEXT PRIMARY KEY,
   结点号 TEXT NOT NULL,
   口号 TEXT NOT NULL,
+  请求口号 TEXT NOT NULL DEFAULT '',
   接口序 INTEGER NOT NULL,
   态 TEXT NOT NULL DEFAULT '钉',
   幂等键 TEXT NOT NULL DEFAULT '',
@@ -69,13 +73,19 @@ CREATE TABLE IF NOT EXISTS 热拔账 (
   错码 TEXT NOT NULL,
   记时 TEXT NOT NULL
 );
+CREATE UNIQUE INDEX IF NOT EXISTS 占位钉一序 ON 接口占位(结点号, 接口序) WHERE 态='钉';
 """
     )
+    # 旧库防御式迁移：已存在的接口占位表若无请求口号列，补上（读路径不做补校，仅补列）。
+    列 = {r[1] for r in c.execute("PRAGMA table_info(接口占位)").fetchall()}
+    if "请求口号" not in 列:
+        c.execute("ALTER TABLE 接口占位 ADD COLUMN 请求口号 TEXT NOT NULL DEFAULT ''")
+    跨口串绑禁.初始化(c)
 
 
 def 演示清台(c) -> dict:
     初始化(c)
-    for t in ("热拔账", "接口占位", "描述符本", "枚举树", "插拔流水", "宿主口册"):
+    for t in ("跨口账", "热拔账", "接口占位", "描述符本", "枚举树", "插拔流水", "宿主口册"):
         c.execute(f"DELETE FROM {t}")
     ts = 现在()
     ports = [
@@ -100,6 +110,7 @@ def 总览(c) -> dict:
         "钉中占位": c.execute("SELECT COUNT(*) FROM 接口占位 WHERE 态='钉'").fetchone()[0],
         "流水行": c.execute("SELECT COUNT(*) FROM 插拔流水").fetchone()[0],
         "热拔行": c.execute("SELECT COUNT(*) FROM 热拔账").fetchone()[0],
+        "跨口行": c.execute("SELECT COUNT(*) FROM 跨口账").fetchone()[0],
     }
 
 
@@ -119,7 +130,13 @@ def 演示插棒(c, 口号: str = "口甲") -> dict:
     ).fetchone()
     if not 树:
         raise 脊异常("枚举树未生成")
-    钉占位(c, 树["结点号"], 接口序=0)
+    钉占位(c, 树["结点号"], 接口序=0, 请求口号=口号)
+    return 总览(c)
+
+
+def 演示盘树(c, 口号: str = "口乙") -> dict:
+    """只插不长钉：为口乙备一棵可被邻口结点粘的树。"""
+    插(c, 口号, 厂商="DockVid", 产品="拓展坞乙", 类码="09", 配置="cfg2")
     return 总览(c)
 
 
@@ -167,10 +184,24 @@ def 插(
     return {"流水号": 流水号, "结点号": 结点号, "口号": 口号, "态": "有树"}
 
 
-def 钉占位(c, 结点号: str, 接口序: int = 0, 幂等键: str = "") -> dict:
+def 钉占位(
+    c, 结点号: str, 接口序: int = 0, 幂等键: str = "", 请求口号: str | None = None
+) -> dict:
+    请求口号 = 请求口号 if 请求口号 is not None else ""
     node = c.execute("SELECT * FROM 枚举树 WHERE 结点号=?", (结点号,)).fetchone()
     if not node:
+        # 结点不存在时，若给了请求口号，也走跨口账记证，保证「拒必留证」。
+        if 请求口号:
+            账号 = 跨口串绑禁.记跨口败(c, 请求口号, 结点号, "", 接口序)
+            c.commit()
+            raise 脊异常(跨口串绑禁.落败文案)
         raise 脊异常("结点不存在")
+    # 钉写闸：当场校验结点口号归属；跨口即拒并留跨口账（本题唯一一层）。
+    try:
+        跨口串绑禁.写闸检查(c, 请求口号, node, 接口序)
+    except 跨口串绑禁.串绑拒 as e:
+        c.commit()
+        raise 脊异常(str(e)) from e
     port = _口(c, node["口号"])
     if port["冻结"] == "是":
         raise 脊异常("宿主口已冻结")
@@ -188,16 +219,29 @@ def 钉占位(c, 结点号: str, 接口序: int = 0, 幂等键: str = "") -> dic
         raise 脊异常("接口序已钉")
     ts = 现在()
     占位号 = 新号("占")
-    c.execute(
-        "INSERT INTO 接口占位(占位号,结点号,口号,接口序,态,幂等键,钉时,释时) VALUES(?,?,?,?,?,?,?,?)",
-        (占位号, 结点号, node["口号"], 接口序, "钉", 幂等键 or "", ts, ""),
-    )
+    try:
+        c.execute(
+            "INSERT INTO 接口占位(占位号,结点号,口号,请求口号,接口序,态,幂等键,钉时,释时)"
+            " VALUES(?,?,?,?,?,?,?,?,?)",
+            (占位号, 结点号, node["口号"], 请求口号, 接口序, "钉", 幂等键 or "", ts, ""),
+        )
+    except sqlite3.IntegrityError as e:
+        # 并发对同一结点同一接口序：唯一索引挡住，失败闭，不外溢成半截。
+        c.rollback()
+        raise 脊异常("接口序已钉") from e
     c.execute(
         "UPDATE 宿主口册 SET 态=?, 更新时=? WHERE 口号=?",
         ("忙", ts, node["口号"]),
     )
     c.commit()
-    return {"占位号": 占位号, "结点号": 结点号, "接口序": 接口序, "态": "钉"}
+    return {
+        "占位号": 占位号,
+        "结点号": 结点号,
+        "口号": node["口号"],
+        "请求口号": 请求口号,
+        "接口序": 接口序,
+        "态": "钉",
+    }
 
 
 def 释占位(c, 占位号: str) -> dict:
